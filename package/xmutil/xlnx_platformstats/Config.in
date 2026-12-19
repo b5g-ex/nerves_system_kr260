@@ -14,7 +14,7 @@ config BR2_PACKAGE_XLNX_PLATFORMSTATS_USE_XMUTIL_TAG
 
 config BR2_PACKAGE_XLNX_PLATFORMSTATS_TAG
 	string "xlnx_platformstats git tag"
-	default "xilinx_v2024.1"
+	default "xilinx_v2023.2"
 	depends on BR2_PACKAGE_XLNX_PLATFORMSTATS
 	depends on !BR2_PACKAGE_XLNX_PLATFORMSTATS_USE_XMUTIL_TAG
 	help

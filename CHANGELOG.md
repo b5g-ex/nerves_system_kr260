@@ -27,6 +27,8 @@ Buildroot 2026.11 and Linux 6.18. Projects need Erlang/OTP 29 and Elixir
     linux-xlnx builds from the SOM device tree and the carrier overlay
   * Remove Mesa. Its V3D driver is for Raspberry Pi GPUs.
   * dfx-mgr is built without libsystemd
+  * `platformstats` is now `xlnx_platformstats` (xilinx_v2023.2, the last
+    release that does not need FreeIPMI)
 
 * Primary constituent project versions
   * [nerves_system_br v1.36.1](https://github.com/nerves-project/nerves_system_br/releases/tag/v1.36.1)
