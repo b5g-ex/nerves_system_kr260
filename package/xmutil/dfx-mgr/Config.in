@@ -3,6 +3,7 @@ config BR2_PACKAGE_DFX_MGR
 	depends on BR2_PACKAGE_XMUTIL
 	select BR2_PACKAGE_LIBDFX
 	select BR2_PACKAGE_LIBWEBSOCKETS
+	select BR2_PACKAGE_LIBDRM
 	help
 	  DFX-MGR provides infrastructure to abstract configuration and
 	  hardware resource management for dynamic deployment of
