@@ -155,7 +155,7 @@ A: Put them under your Nerves project's `rootfs_overlay/usr/lib/firmware/xilinx`
 ### dfx-mgr details for DEV
 
 1. `dfx-mgrd` needs some RW area.
-    1. `/configfs`, literally [configfs](https://www.kernel.org/doc/Documentation/filesystems/configfs/configfs.txt)  
+    1. `/sys/kernel/config`, literally [configfs](https://www.kernel.org/doc/Documentation/filesystems/configfs/configfs.txt)  
        We prepared it as configfs by erlinit, see. `rootfs_overlay/etc/erlinit.config`
     1. `/lib/firmware`, accelerator's `*.dtbo` is copied to here by `dfx-mgrd`  
        We prepared it as tmpfs by erlinit, see. `rootfs_overlay/etc/erlinit.config`
