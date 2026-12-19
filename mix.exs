@@ -10,19 +10,14 @@ defmodule NervesSystemKr260.MixProject do
     [
       app: @app,
       version: @version,
-      elixir: "~> 1.6",
+      # Because we're using OTP 27 or later, we need to enforce Elixir 1.17 or later.
+      elixir: "~> 1.17",
       compilers: Mix.compilers() ++ [:nerves_package],
       nerves_package: nerves_package(),
       description: description(),
       package: package(),
       deps: deps(),
-      aliases: [loadconfig: [&bootstrap/1]],
-      docs: docs(),
-      preferred_cli_env: %{
-        docs: :docs,
-        "hex.build": :docs,
-        "hex.publish": :docs
-      }
+      docs: docs()
     ]
   end
 
@@ -30,10 +25,11 @@ defmodule NervesSystemKr260.MixProject do
     []
   end
 
-  defp bootstrap(args) do
-    set_target()
-    Application.start(:nerves_bootstrap)
-    Mix.Task.run("loadconfig", args)
+  def cli do
+    [
+      preferred_envs: %{docs: :docs, "hex.build": :docs, "hex.publish": :docs},
+      default_target: :target
+    ]
   end
 
   defp nerves_package do
@@ -42,6 +38,7 @@ defmodule NervesSystemKr260.MixProject do
       artifact_sites: [
         {:github_releases, "#{@github_organization}/#{@app}"}
       ],
+      artifact_checksum: true,
       build_runner_opts: build_runner_opts(),
       platform: Nerves.System.BR,
       platform_config: [
@@ -58,15 +55,15 @@ defmodule NervesSystemKr260.MixProject do
         {"TARGET_GCC_FLAGS",
          "-mabi=lp64 -fstack-protector-strong -mcpu=cortex-a53 -fPIE -pie -Wl,-z,now -Wl,-z,relro"}
       ],
-      checksum: package_files()
+      checksum: source_finger_print_files()
     ]
   end
 
   defp deps do
     [
-      {:nerves, "~> 1.9.0", runtime: false},
-      {:nerves_system_br, "1.20.6", runtime: false},
-      {:nerves_toolchain_aarch64_nerves_linux_gnu, "~> 1.6.0", runtime: false},
+      {:nerves, "~> 1.11 or ~> 2.0 or ~> 2.0.0-dev", runtime: false},
+      {:nerves_system_br, "1.36.1", runtime: false},
+      {:nerves_toolchain_aarch64_nerves_linux_gnu, "~> 15.3.0", runtime: false},
       {:nerves_system_linter, "~> 0.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.22", only: :docs, runtime: false}
     ]
@@ -82,7 +79,7 @@ defmodule NervesSystemKr260.MixProject do
     [
       extras: ["README.md", "CHANGELOG.md"],
       main: "readme",
-      assets: "assets",
+      assets: %{"assets" => "./assets"},
       source_ref: "v#{@version}",
       source_url: @source_url,
       skip_undefined_reference_warnings_on: ["CHANGELOG.md"]
@@ -97,23 +94,34 @@ defmodule NervesSystemKr260.MixProject do
     ]
   end
 
-  defp package_files do
+  defp source_finger_print_files do
     [
+      "config/config.exs",
       "fwup_include",
       "linux",
+      "package",
       "rootfs_overlay",
       "uboot",
-      "post-build.sh",
-      "post-createfs.sh",
-      "CHANGELOG.md",
-      "LICENSE",
-      "README.md",
-      "VERSION",
-      "fwup-revert.conf",
+      "busybox.fragment",
+      "Config.in",
+      "external.mk",
+      "fwup-ops.conf",
       "fwup.conf",
       "mix.exs",
-      "nerves_defconfig"
+      "nerves_defconfig",
+      "post-build.sh",
+      "post-createfs.sh"
     ]
+  end
+
+  defp package_files do
+    [
+      "CHANGELOG.md",
+      "checksum.exs",
+      "LICENSE",
+      "README.md",
+      "VERSION"
+    ] ++ source_finger_print_files()
   end
 
   defp build_runner_opts() do
@@ -125,14 +133,6 @@ defmodule NervesSystemKr260.MixProject do
     case System.get_env("BR2_PRIMARY_SITE") do
       nil -> []
       primary_site -> ["BR2_PRIMARY_SITE=#{primary_site}"]
-    end
-  end
-
-  defp set_target() do
-    if function_exported?(Mix, :target, 1) do
-      apply(Mix, :target, [:target])
-    else
-      System.put_env("MIX_TARGET", "target")
     end
   end
 end
