@@ -12,6 +12,30 @@ follows:
    releases, and Linux kernel updates. They're also made to fix bugs and add
    features to the build infrastructure.
 
+## v0.2.0
+
+This release updates the system to the current Nerves infrastructure,
+Buildroot 2026.11 and Linux 6.18. Projects need Erlang/OTP 29 and Elixir
+1.17 or later.
+
+* Changes
+  * Use the Nerves common Busybox configuration plus a small fragment
+  * Replace `fwup-revert.conf` with `fwup-ops.conf` (`ops.fw`) and move the
+    shared fwup definitions to `fwup_include/fwup-common.conf`. The partition
+    layout is unchanged.
+  * The device tree is now `zynqmp-smk-k26-revA-sck-kr-g-revB.dtb`, which
+    linux-xlnx builds from the SOM device tree and the carrier overlay
+  * Remove Mesa. Its V3D driver is for Raspberry Pi GPUs.
+  * dfx-mgr is built without libsystemd
+
+* Primary constituent project versions
+  * [nerves_system_br v1.36.1](https://github.com/nerves-project/nerves_system_br/releases/tag/v1.36.1)
+  * [Buildroot 2026.11](https://lore.kernel.org/buildroot/877bhqpev7.fsf@dell.be.48ers.dk/T/)
+  * [Erlang/OTP 29.2](https://erlang.org/download/OTP-29.2.README.md)
+  * [nerves_toolchain_aarch64_nerves_linux_gnu 15.3.0](https://github.com/nerves-project/toolchains/releases/tag/v15.3.0)
+  * [linux-xlnx xilinx-v2026.1 (6.18)](https://github.com/Xilinx/linux-xlnx/tree/xilinx-v2026.1)
+  * [dfx-mgr / libdfx xilinx_v2026.1](https://github.com/Xilinx/dfx-mgr/tree/xilinx_v2026.1)
+
 ## v0.0.1
 
 This is the initial Nerves System release for the Kria KR260.

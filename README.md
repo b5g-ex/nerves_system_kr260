@@ -15,7 +15,7 @@ under the [Media Library Terms and Conditions](https://www.amd.com/en/corporate/
 | Memory          | 4 GB DDR4                                                                    |
 | Storage         | MicroSD, 512 Mb QSPI, 16 GB eMMC, 64 Kb EEPROM                               |
 | Linux kernel    | [linux-xlnx](https://github.com/Xilinx/linux-xlnx)                           |
-| IEx terminal    | HDMI and USB keyboard (can be changed to UART)                               |
+| IEx terminal    | DisplayPort and USB keyboard (can be changed to UART)                        |
 | GPIO, I2C, SPI  | Raspberry Pi HAT I/F - [Elixir Circuits](https://github.com/elixir-circuits) |
 | ADC             | No                                                                           |
 | PWM             | No                                                                           |
@@ -142,7 +142,7 @@ The default firmware can be specified by `rootfs_overlay/etc/dfx-mgrd/default_fi
 
 User can change it by your Nerves project's `rootfs_overlay/etc/dfx-mgrd/default_firmware`.
 
-Would like to know more details? Let's read https://github.com/Xilinx/dfx-mgr/tree/xilinx_v2022.1_update2#daemonconf.
+Would like to know more details? Let's read https://github.com/Xilinx/dfx-mgr/tree/xilinx_v2026.1#daemonconf.
 
 **NOTE:This system specified `k26-starter-kits` for default, but doesn't include the firmware.**
 
