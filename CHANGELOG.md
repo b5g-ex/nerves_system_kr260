@@ -29,6 +29,10 @@ Buildroot 2026.11 and Linux 6.18. Projects need Erlang/OTP 29 and Elixir
   * dfx-mgr is built without libsystemd
   * `platformstats` is now `xlnx_platformstats` (xilinx_v2023.2, the last
     release that does not need FreeIPMI)
+  * configfs is mounted at `/sys/kernel/config` instead of `/configfs`, where
+    libdfx now looks for device tree overlays
+  * Enable the DisplayPort connector bridge, which the ZynqMP DisplayPort
+    driver now needs
 
 * Primary constituent project versions
   * [nerves_system_br v1.36.1](https://github.com/nerves-project/nerves_system_br/releases/tag/v1.36.1)
