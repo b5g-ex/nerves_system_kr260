@@ -10,16 +10,16 @@ config BR2_PACKAGE_IMAGE_UPDATE
 
 config BR2_PACKAGE_IMAGE_UPDATE_USE_XMUTIL_TAG
 	bool "use xmutil default tag"
-	default y
+	default n
 	depends on BR2_PACKAGE_XMUTIL
 	depends on BR2_PACKAGE_IMAGE_UPDATE
 
 config BR2_PACKAGE_IMAGE_UPDATE_TAG
 	string "image_update git tag"
+	default "xilinx_v2025.1"
 	depends on BR2_PACKAGE_IMAGE_UPDATE
 	depends on !BR2_PACKAGE_IMAGE_UPDATE_USE_XMUTIL_TAG
 	help
 	  Specify git tag
-	  If empty BR2_PACKAGE_XMUTIL_DEFAULT_TAG is used
 
 	  https://github.com/Xilinx/linux-image_update
