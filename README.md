@@ -81,10 +81,11 @@ saveenv
 The setting is stored in QSPI. The Linux console on DisplayPort is not
 affected. `env default -a; saveenv` restores the default.
 
-Known issue: about one in 20 to 30 software reboots, one of the USB hubs comes
-up at full speed and its xHCI controller stops about 10 seconds later. If it is
-the hub with the card reader, the root filesystem is lost and the board needs a
-power cycle.
+Known issue: on one KR260 board, about one in 20 to 30 software reboots, one of
+the USB hubs comes up at full speed and its xHCI controller stops about 10
+seconds later. If it is the hub with the card reader, the root filesystem is
+lost and the board needs a power cycle. Whether other boards show it has not
+been checked, and the cause is still being investigated.
 
 ## Provisioning devices
 
