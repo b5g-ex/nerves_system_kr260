@@ -33,6 +33,13 @@ Buildroot 2026.11 and Linux 6.18. Projects need Erlang/OTP 29 and Elixir
     libdfx now looks for device tree overlays
   * Enable the DisplayPort connector bridge, which the ZynqMP DisplayPort
     driver now needs
+  * Require KR260 Boot FW 1.08 or later in QSPI. `boot.scr` loads the kernel
+    and device tree at U-Boot's `kernel_addr_r` and `fdt_addr_r`, because the
+    old fixed address overlaps memory that the new U-Boot reserves.
+  * `boot.scr` holds both USB hubs in reset before starting Linux, so that
+    Linux brings them up from reset instead of resetting them while xHCI
+    enumerates them
+  * Disconnect the I2C mux of the USB hubs when it is idle
 
 * Primary constituent project versions
   * [nerves_system_br v1.36.1](https://github.com/nerves-project/nerves_system_br/releases/tag/v1.36.1)
