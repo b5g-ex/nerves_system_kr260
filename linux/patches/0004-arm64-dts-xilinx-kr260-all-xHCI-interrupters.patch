@@ -1,0 +1,23 @@
+Subject: [PATCH] arm64: dts: xilinx: kr260: all four xHCI interrupters
+
+The DWC3 driver uses one unless told otherwise. The sideband needs one of its own.
+
+---
+--- a/arch/arm64/boot/dts/xilinx/zynqmp-sck-kr-g-revB.dtso
++++ b/arch/arm64/boot/dts/xilinx/zynqmp-sck-kr-g-revB.dtso
+@@ -196,6 +196,7 @@
+ 	dr_mode = "host";
+ 	snps,usb3_lpm_capable;
+ 	maximum-speed = "super-speed";
++	num-hc-interrupters = /bits/ 16 <4>;
+ 	#address-cells = <1>;
+ 	#size-cells = <0>;
+ 
+@@ -233,6 +234,7 @@
+ 	dr_mode = "host";
+ 	snps,usb3_lpm_capable;
+ 	maximum-speed = "super-speed";
++	num-hc-interrupters = /bits/ 16 <4>;
+ 	#address-cells = <1>;
+ 	#size-cells = <0>;
+ 

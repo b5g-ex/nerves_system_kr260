@@ -12,6 +12,12 @@ follows:
    releases, and Linux kernel updates. They're also made to fix bugs and add
    features to the build infrastructure.
 
+## Unreleased
+
+* Changes
+  * Linux: `/dev/ehls_usb` gives a USB device's bulk endpoint to a circuit in
+    the FPGA (`linux/patches/0002` to `0004`, `CONFIG_USB_XHCI_SIDEBAND`)
+
 ## v0.2.0
 
 This release updates the system to the current Nerves infrastructure,
