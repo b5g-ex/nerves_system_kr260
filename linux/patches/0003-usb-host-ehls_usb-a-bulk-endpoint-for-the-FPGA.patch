@@ -33,7 +33,7 @@ which queues the transfers and reads their events itself.
  obj-$(CONFIG_USB_XHCI_RCAR)	+= xhci-rcar-hcd.o
 --- a/drivers/usb/host/ehls_usb.c
 +++ b/drivers/usb/host/ehls_usb.c
-@@ -0,0 +1,307 @@
+@@ -0,0 +1,331 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Gives a USB device's bulk endpoint to an engine outside the CPU, such as a
@@ -70,7 +70,7 @@ which queues the transfers and reads their events itself.
 +	struct usb_device *udev;
 +	struct usb_interface *intf;
 +	struct xhci_sideband *sb;
-+	void __iomem *stop;
++	void __iomem *run;
 +	void *buffer;
 +	dma_addr_t buffer_dma;
 +	size_t buffer_bytes;
@@ -86,12 +86,12 @@ which queues the transfers and reads their events itself.
 +{
 +	u32 busy;
 +
-+	if (e->stop) {
-+		writel(0, e->stop);
-+		if (readl_poll_timeout(e->stop, busy, !busy, 10, 100000))
++	if (e->run) {
++		writel(0, e->run);
++		if (readl_poll_timeout(e->run, busy, !busy, 10, 100000))
 +			dev_err(&e->udev->dev, "ehls_usb: the engine does not stop\n");
-+		iounmap(e->stop);
-+		e->stop = NULL;
++		iounmap(e->run);
++		e->run = NULL;
 +	}
 +	xhci_sideband_unregister(e->sb);
 +	e->sb = NULL;
@@ -157,9 +157,9 @@ which queues the transfers and reads their events itself.
 +	if (!ep || !usb_endpoint_xfer_bulk(&ep->desc))
 +		return -EINVAL;
 +
-+	if (take->stop) {
-+		e->stop = ioremap(take->stop, sizeof(u32));
-+		if (!e->stop)
++	if (take->run) {
++		e->run = ioremap(take->run, sizeof(u32));
++		if (!e->run)
 +			return -EINVAL;
 +	}
 +
@@ -218,7 +218,7 @@ which queues the transfers and reads their events itself.
 +	if (e->udev)
 +		return -EBUSY;
 +	if (!take->buffers || take->buffers > 256 || !is_power_of_2(take->buffer_size) ||
-+	    take->buffer_size < SZ_4K || take->buffer_size > SZ_64K || take->stop & 3)
++	    take->buffer_size < SZ_4K || take->buffer_size > SZ_64K || take->run & 3)
 +		return -EINVAL;
 +
 +	usb_for_each_dev(&search, ehls_usb_look);
@@ -260,12 +260,36 @@ which queues the transfers and reads their events itself.
 +	return ret;
 +}
 +
++/* Under the device's lock, as disconnect: the engine never starts on memory that has been freed. */
++static int ehls_usb_run(struct ehls_usb *e)
++{
++	int ret = 0;
++
++	if (!e->udev)
++		return -EINVAL;
++	usb_lock_device(e->udev);
++	if (!e->intf)
++		ret = -ENODEV;
++	else if (!e->run)
++		ret = -EINVAL;
++	else
++		writel(1, e->run);
++	usb_unlock_device(e->udev);
++	return ret;
++}
++
 +static long ehls_usb_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 +{
 +	struct ehls_usb *e = file->private_data;
 +	struct ehls_usb_take take;
 +	int ret;
 +
++	if (cmd == EHLS_USB_RUN) {
++		mutex_lock(&e->lock);
++		ret = ehls_usb_run(e);
++		mutex_unlock(&e->lock);
++		return ret;
++	}
 +	if (cmd != EHLS_USB_TAKE)
 +		return -ENOTTY;
 +	if (copy_from_user(&take, (void __user *)arg, sizeof(take)))
@@ -343,7 +367,7 @@ which queues the transfers and reads their events itself.
 +MODULE_LICENSE("GPL");
 --- a/include/uapi/linux/ehls_usb.h
 +++ b/include/uapi/linux/ehls_usb.h
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,55 @@
 +/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
 +#ifndef _UAPI_LINUX_EHLS_USB_H
 +#define _UAPI_LINUX_EHLS_USB_H
@@ -360,9 +384,9 @@ which queues the transfers and reads their events itself.
 + * @endpoint: the address, 0x81 for IN 1
 + * @buffers: how many buffers, 1 to 256
 + * @buffer_size: bytes of one: a power of two, 4 KiB to 64 KiB
-+ * @stop: physical address of a register that is written 0 before the endpoint
-+ *	is taken back, and reads 0 once the engine makes no accesses any more;
-+ *	0 if there is none
++ * @run: physical address of the engine's register: EHLS_USB_RUN writes 1 to it.
++ *	It is written 0 before the endpoint is taken back, and must read 0 once
++ *	the engine makes no accesses any more; 0 if there is none
 + *
 + * Out, physical addresses, all of memory that is not in the CPU's caches:
 + * @transfer_ring: the first TRB; the first cycle bit is 1, link TRBs are there
@@ -381,7 +405,7 @@ which queues the transfers and reads their events itself.
 +	__u32 endpoint;
 +	__u32 buffers;
 +	__u32 buffer_size;
-+	__u64 stop;
++	__u64 run;
 +	__u64 transfer_ring;
 +	__u64 event_ring;
 +	__u64 buffer;
@@ -395,5 +419,7 @@ which queues the transfers and reads their events itself.
 +
 +/* Once per open file. Closing the file gives the endpoint back. */
 +#define EHLS_USB_TAKE _IOWR('U', 0xe0, struct ehls_usb_take)
++/* The engine starts, unless the endpoint is gone with its device (ENODEV): its memory is no more then. */
++#define EHLS_USB_RUN _IO('U', 0xe1)
 +
 +#endif
