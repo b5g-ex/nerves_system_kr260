@@ -33,11 +33,11 @@ which queues the transfers and reads their events itself.
  obj-$(CONFIG_USB_XHCI_RCAR)	+= xhci-rcar-hcd.o
 --- a/drivers/usb/host/ehls_usb.c
 +++ b/drivers/usb/host/ehls_usb.c
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,389 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
-+ * Gives a USB device's bulk endpoint to an engine outside the CPU, such as a
-+ * circuit in the FPGA: it queues the transfers and reads their events itself.
++ * Gives a USB device's bulk endpoints to engines outside the CPU, such as
++ * circuits in the FPGA: they queue the transfers and read their events themselves.
 + *
 + * The controller, the hubs and the device's enumeration stay with Linux, and
 + * control transfers to the device go through usbfs as usual. This driver only
@@ -56,10 +56,21 @@ which queues the transfers and reads their events itself.
 +#include <linux/usb/xhci-sideband.h>
 +#include <uapi/linux/ehls_usb.h>
 +
++#include "xhci.h"
++
 +#define XHCI_DBOFF		0x14
 +#define XHCI_RTSOFF		0x18
 +#define XHCI_INTERRUPTER(n)	(0x20 + 0x20 * (n))
-+#define TRB_BYTES		16
++
++/* What one endpoint's engine has; @ep is set while it has the endpoint. */
++struct ehls_usb_engine {
++	struct usb_host_endpoint *ep;
++	struct xhci_interrupter *ir;	/* of its own: the sideband has only one for a device */
++	void __iomem *run;
++	void *buffer;
++	dma_addr_t buffer_dma;
++	size_t buffer_bytes;
++};
 +
 +/*
 + * @intf is set while the endpoint is the engine's. It is written with the USB
@@ -70,10 +81,7 @@ which queues the transfers and reads their events itself.
 +	struct usb_device *udev;
 +	struct usb_interface *intf;
 +	struct xhci_sideband *sb;
-+	void __iomem *run;
-+	void *buffer;
-+	dma_addr_t buffer_dma;
-+	size_t buffer_bytes;
++	struct ehls_usb_engine engine[2];	/* OUT, IN: usb_endpoint_dir_in */
 +};
 +
 +static struct device *ehls_usb_dma_device(struct usb_device *udev)
@@ -81,23 +89,32 @@ which queues the transfers and reads their events itself.
 +	return bus_to_hcd(udev->bus)->self.sysdev;
 +}
 +
-+/* With the device locked. After it neither the engine nor the controller touches the rings or the buffer. */
-+static void ehls_usb_give_back(struct ehls_usb *e)
++/* With the device locked. After it neither the engine nor the controller touches the ring, the events or the buffer. */
++static void ehls_usb_engine_back(struct ehls_usb *e, struct ehls_usb_engine *g)
 +{
 +	u32 busy;
 +
-+	if (e->run) {
-+		writel(0, e->run);
-+		if (readl_poll_timeout(e->run, busy, !busy, 10, 100000))
++	if (g->run) {
++		writel(0, g->run);
++		if (readl_poll_timeout(g->run, busy, !busy, 10, 100000))
 +			dev_err(&e->udev->dev, "ehls_usb: the engine does not stop\n");
-+		iounmap(e->run);
-+		e->run = NULL;
++		iounmap(g->run);
 +	}
++	if (g->ep)
++		xhci_sideband_remove_endpoint(e->sb, g->ep);
++	if (g->ir)
++		xhci_remove_secondary_interrupter(bus_to_hcd(e->udev->bus), g->ir);
++	if (g->buffer)
++		dma_free_coherent(ehls_usb_dma_device(e->udev), g->buffer_bytes, g->buffer, g->buffer_dma);
++	memset(g, 0, sizeof(*g));
++}
++
++static void ehls_usb_give_back(struct ehls_usb *e)
++{
++	ehls_usb_engine_back(e, &e->engine[0]);
++	ehls_usb_engine_back(e, &e->engine[1]);
 +	xhci_sideband_unregister(e->sb);
 +	e->sb = NULL;
-+	if (e->buffer)
-+		dma_free_coherent(ehls_usb_dma_device(e->udev), e->buffer_bytes, e->buffer, e->buffer_dma);
-+	e->buffer = NULL;
 +}
 +
 +static int ehls_usb_probe(struct usb_interface *intf, const struct usb_device_id *id)
@@ -129,69 +146,107 @@ which queues the transfers and reads their events itself.
 +	.soft_unbind = 1,	/* the engine is stopped before the endpoint */
 +};
 +
-+static int ehls_usb_ring(struct sg_table *ring, u64 *address)
++static struct usb_host_endpoint *ehls_usb_find(struct ehls_usb *e, u32 address)
 +{
-+	if (!ring)
-+		return -ENOMEM;
-+	*address = sg_dma_address(ring->sgl);
-+	sg_free_table(ring);
-+	kfree(ring);
-+	return 0;
++	struct usb_host_interface *alt = e->intf->cur_altsetting;
++	int i;
++
++	for (i = 0; i < alt->desc.bNumEndpoints; i++)
++		if (alt->endpoint[i].desc.bEndpointAddress == address && usb_endpoint_xfer_bulk(&alt->endpoint[i].desc))
++			return &alt->endpoint[i];
++	return NULL;
 +}
 +
-+/* With the device locked and the interface claimed. What it leaves behind on an error goes with ehls_usb_give_back. */
-+static int ehls_usb_hand_over(struct ehls_usb *e, struct ehls_usb_take *take)
++/* With the device locked and the interface claimed. What it leaves behind on an error goes with ehls_usb_engine_back. */
++static int ehls_usb_hand_over(struct ehls_usb *e, struct ehls_usb_engine *g, struct usb_host_endpoint *ep,
++			      struct ehls_usb_take *take)
 +{
 +	struct usb_hcd *hcd = bus_to_hcd(e->udev->bus);
-+	struct usb_host_endpoint *ep;
-+	int number, ret;
-+
-+	/* a new ring: this one may have been used, and only the xHCI driver knows how far */
-+	ret = usb_set_interface(e->udev, take->interface, e->intf->cur_altsetting->desc.bAlternateSetting);
-+	if (ret)
-+		return ret;
-+
-+	ep = usb_pipe_endpoint(e->udev, take->endpoint & USB_DIR_IN ?
-+			       usb_rcvbulkpipe(e->udev, take->endpoint & USB_ENDPOINT_NUMBER_MASK) :
-+			       usb_sndbulkpipe(e->udev, take->endpoint & USB_ENDPOINT_NUMBER_MASK));
-+	if (!ep || !usb_endpoint_xfer_bulk(&ep->desc))
-+		return -EINVAL;
++	struct sg_table *ring;
++	int ret;
 +
 +	if (take->run) {
-+		e->run = ioremap(take->run, sizeof(u32));
-+		if (!e->run)
++		g->run = ioremap(take->run, sizeof(u32));
++		if (!g->run)
 +			return -EINVAL;
 +	}
 +
-+	e->buffer_bytes = (size_t)take->buffers * take->buffer_size;
-+	e->buffer = dma_alloc_coherent(ehls_usb_dma_device(e->udev), e->buffer_bytes, &e->buffer_dma, GFP_KERNEL);
-+	if (!e->buffer)
++	g->buffer_bytes = (size_t)take->buffers * take->buffer_size;
++	g->buffer = dma_alloc_coherent(ehls_usb_dma_device(e->udev), g->buffer_bytes, &g->buffer_dma, GFP_KERNEL);
++	if (!g->buffer)
 +		return -ENOMEM;
 +
-+	e->sb = xhci_sideband_register(e->intf, XHCI_SIDEBAND_VENDOR, NULL);
-+	if (!e->sb)
-+		return -EBUSY;
 +	ret = xhci_sideband_add_endpoint(e->sb, ep);
 +	if (ret)
 +		return ret;
-+	ret = xhci_sideband_create_interrupter(e->sb, 1, false, 0, 0);
-+	if (ret)
-+		return ret;
-+	ret = ehls_usb_ring(xhci_sideband_get_endpoint_buffer(e->sb, ep), &take->transfer_ring);
-+	if (ret)
-+		return ret;
-+	ret = ehls_usb_ring(xhci_sideband_get_event_buffer(e->sb), &take->event_ring);
-+	if (ret)
-+		return ret;
++	g->ep = ep;
++	ring = xhci_sideband_get_endpoint_buffer(e->sb, ep);
++	if (!ring)
++		return -ENOMEM;
++	take->transfer_ring = sg_dma_address(ring->sgl);
++	sg_free_table(ring);
++	kfree(ring);
 +
-+	number = xhci_sideband_interrupter_id(e->sb);
-+	take->buffer = e->buffer_dma;
++	g->ir = xhci_create_secondary_interrupter(hcd, 1, 0, 0);
++	if (!g->ir)
++		return -ENOMEM;
++	take->event_ring = g->ir->event_ring->first_seg->dma;
++	take->event_trbs = TRBS_PER_SEGMENT;
++	take->interrupter_number = g->ir->intr_num;
++	take->interrupter = hcd->rsrc_start + (readl(hcd->regs + XHCI_RTSOFF) & ~0x1f) +
++			    XHCI_INTERRUPTER(g->ir->intr_num);
++	take->buffer = g->buffer_dma;
 +	take->doorbell = hcd->rsrc_start + (readl(hcd->regs + XHCI_DBOFF) & ~3) + 4 * e->udev->slot_id;
-+	take->interrupter = hcd->rsrc_start + (readl(hcd->regs + XHCI_RTSOFF) & ~0x1f) + XHCI_INTERRUPTER(number);
 +	take->doorbell_value = 2 * usb_endpoint_num(&ep->desc) + usb_endpoint_dir_in(&ep->desc);
-+	take->interrupter_number = number;
-+	take->event_trbs = SZ_4K / TRB_BYTES;
 +	return 0;
++}
++
++/* The interface has just been claimed. */
++static int ehls_usb_begin(struct ehls_usb *e)
++{
++	/* new rings: these may have been used, and only the xHCI driver knows how far */
++	int ret = usb_set_interface(e->udev, e->intf->cur_altsetting->desc.bInterfaceNumber,
++				    e->intf->cur_altsetting->desc.bAlternateSetting);
++
++	if (ret)
++		return ret;
++	e->sb = xhci_sideband_register(e->intf, XHCI_SIDEBAND_VENDOR, NULL);
++	return e->sb ? 0 : -EBUSY;
++}
++
++static int ehls_usb_add(struct ehls_usb *e, struct ehls_usb_take *take)
++{
++	struct usb_host_endpoint *ep = ehls_usb_find(e, take->endpoint);
++	struct ehls_usb_engine *g;
++	int ret;
++
++	if (!ep)
++		return -EINVAL;
++	g = &e->engine[usb_endpoint_dir_in(&ep->desc)];
++	if (g->ep)
++		return -EBUSY;
++	ret = ehls_usb_hand_over(e, g, ep, take);
++	if (ret)
++		ehls_usb_engine_back(e, g);
++	return ret;
++}
++
++/* Another endpoint of the interface the file has. */
++static int ehls_usb_take_another(struct ehls_usb *e, struct ehls_usb_take *take)
++{
++	int ret;
++
++	if (e->udev->bus->busnum != take->bus || e->udev->devnum != take->device)
++		return -EBUSY;
++	usb_lock_device(e->udev);
++	if (!e->intf)
++		ret = -ENODEV;
++	else if (e->intf->cur_altsetting->desc.bInterfaceNumber != take->interface)
++		ret = -EBUSY;
++	else
++		ret = ehls_usb_add(e, take);
++	usb_unlock_device(e->udev);
++	return ret;
 +}
 +
 +struct ehls_usb_search {
@@ -215,11 +270,11 @@ which queues the transfers and reads their events itself.
 +	struct usb_interface *intf;
 +	int ret;
 +
-+	if (e->udev)
-+		return -EBUSY;
 +	if (!take->buffers || take->buffers > 256 || !is_power_of_2(take->buffer_size) ||
 +	    take->buffer_size < SZ_4K || take->buffer_size > SZ_64K || take->run & 3)
 +		return -EINVAL;
++	if (e->udev)
++		return ehls_usb_take_another(e, take);
 +
 +	usb_for_each_dev(&search, ehls_usb_look);
 +	if (!search.udev)
@@ -246,7 +301,9 @@ which queues the transfers and reads their events itself.
 +	if (ret)
 +		usb_autopm_get_interface_no_resume(intf);	/* disconnect puts it */
 +	else
-+		ret = ehls_usb_hand_over(e, take);
++		ret = ehls_usb_begin(e);
++	if (!ret)
++		ret = ehls_usb_add(e, take);
 +	if (!ret) {
 +		usb_unlock_device(search.udev);
 +		return 0;
@@ -261,8 +318,9 @@ which queues the transfers and reads their events itself.
 +}
 +
 +/* Under the device's lock, as disconnect: the engine never starts on memory that has been freed. */
-+static int ehls_usb_run(struct ehls_usb *e)
++static int ehls_usb_run(struct ehls_usb *e, unsigned long endpoint)
 +{
++	struct ehls_usb_engine *g = &e->engine[!!(endpoint & USB_DIR_IN)];
 +	int ret = 0;
 +
 +	if (!e->udev)
@@ -270,10 +328,10 @@ which queues the transfers and reads their events itself.
 +	usb_lock_device(e->udev);
 +	if (!e->intf)
 +		ret = -ENODEV;
-+	else if (!e->run)
++	else if (!g->ep || g->ep->desc.bEndpointAddress != endpoint || !g->run)
 +		ret = -EINVAL;
 +	else
-+		writel(1, e->run);
++		writel(1, g->run);
 +	usb_unlock_device(e->udev);
 +	return ret;
 +}
@@ -286,7 +344,7 @@ which queues the transfers and reads their events itself.
 +
 +	if (cmd == EHLS_USB_RUN) {
 +		mutex_lock(&e->lock);
-+		ret = ehls_usb_run(e);
++		ret = ehls_usb_run(e, arg);
 +		mutex_unlock(&e->lock);
 +		return ret;
 +	}
@@ -367,7 +425,7 @@ which queues the transfers and reads their events itself.
 +MODULE_LICENSE("GPL");
 --- a/include/uapi/linux/ehls_usb.h
 +++ b/include/uapi/linux/ehls_usb.h
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,60 @@
 +/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
 +#ifndef _UAPI_LINUX_EHLS_USB_H
 +#define _UAPI_LINUX_EHLS_USB_H
@@ -417,9 +475,14 @@ which queues the transfers and reads their events itself.
 +	__u32 reserved;
 +};
 +
-+/* Once per open file. Closing the file gives the endpoint back. */
++/*
++ * Once per endpoint: an open file has a bulk IN and a bulk OUT at most, of one interface. Closing the file gives them back.
++ */
 +#define EHLS_USB_TAKE _IOWR('U', 0xe0, struct ehls_usb_take)
-+/* The engine starts, unless the endpoint is gone with its device (ENODEV): its memory is no more then. */
++/*
++ * The argument is the endpoint's address. Its engine starts, unless the endpoint is gone with its device (ENODEV): its memory
++ * is no more then.
++ */
 +#define EHLS_USB_RUN _IO('U', 0xe1)
 +
 +#endif
