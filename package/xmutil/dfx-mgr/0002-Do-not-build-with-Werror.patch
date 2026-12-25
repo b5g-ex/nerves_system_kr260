@@ -1,0 +1,15 @@
+From: masahiro-999 <67159022+masahiro-999@users.noreply.github.com>
+Subject: [PATCH] Do not build with -Werror
+
+Newer compilers add warnings (for example unused-parameter in shell.c with
+GCC 15) that stop the build. Keep the warnings, but do not fail on them.
+
+--- a/cmake/options.cmake
++++ b/cmake/options.cmake
+@@ -48,5 +48,5 @@
+   option (WITH_SHARED_LIB "Build with a shared library" ON)
+ endif ("${PROJECT_SYSTEM}" STREQUAL "linux")
+ 
+-set_property (GLOBAL PROPERTY "PROJECT_EC_FLAGS" -Wall -Werror -Wextra)
++set_property (GLOBAL PROPERTY "PROJECT_EC_FLAGS" -Wall -Wextra)
+ # vim: expandtab:ts=2:sw=2:smartindent

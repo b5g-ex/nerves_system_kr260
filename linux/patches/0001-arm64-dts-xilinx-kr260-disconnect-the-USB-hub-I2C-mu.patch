@@ -1,0 +1,27 @@
+From: masahiro-999 <67159022+masahiro-999@users.noreply.github.com>
+Subject: [PATCH] arm64: dts: xilinx: kr260: disconnect the USB hub I2C mux when idle
+
+The PCA9546 in front of the USB5744 hubs keeps the last channel selected,
+and a warm reset does not reset it. After a warm reboot the QSPI boot
+firmware (U-Boot 2023.01) often hit "arbitration lost" on i2c1 while
+probing a hub, failed to probe it and could not boot from the SD card
+behind it. At the U-Boot prompt, releasing a hub from reset while its
+channel was selected hung the bus. Deselect all channels when the mux is
+idle, which matches the power-on state of the mux.
+
+---
+--- a/arch/arm64/boot/dts/xilinx/zynqmp-sck-kr-g-revB.dtso	2026-12-19 19:18:59.029144997 +0900
++++ b/arch/arm64/boot/dts/xilinx/zynqmp-sck-kr-g-revB.dtso	2026-12-19 19:18:59.054668552 +0900
+@@ -119,6 +119,12 @@
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+ 		reg = <0x74>;
++		/*
++		 * The USB5744 hubs hold SDA low if they leave reset while their
++		 * channel is selected, which hangs the bus for the boot firmware
++		 * after a warm reboot.
++		 */
++		i2c-mux-idle-disconnect;
+ 		usbhub_i2c0: i2c@0 {
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;

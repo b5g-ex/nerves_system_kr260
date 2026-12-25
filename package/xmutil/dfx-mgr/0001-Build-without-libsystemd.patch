@@ -1,0 +1,37 @@
+From: masahiro-999 <67159022+masahiro-999@users.noreply.github.com>
+Subject: [PATCH] Build without libsystemd
+
+dfx-mgrd only uses libsystemd for sd_notify(), which does nothing when
+the daemon is not started by systemd. Nerves does not use systemd, so
+drop the call and the library.
+
+--- a/example/sys/linux/CMakeLists.txt
++++ b/example/sys/linux/CMakeLists.txt
+@@ -12,7 +12,7 @@
+ 
+ SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -pthread")
+ 
+-set (_deps "dfx" "dl" "pthread" "systemd")
++set (_deps "dfx" "dl" "pthread")
+ 
+ foreach (_app load_accel accel-bzip2 accel-shm accel-aes accel-container dfx-mgr-client dfx-mgrd )
+ #foreach (_app load_accel dfx-mgr-client dfx-mgrd dfx-mgrd2 graphTest6)
+--- a/example/sys/linux/dfx-mgrd.c
++++ b/example/sys/linux/dfx-mgrd.c
+@@ -27,7 +27,6 @@
+ #include <errno.h>
+ #include <sys/select.h>
+ #include <dfx-mgr/dfxmgr_client.h>
+-#include <systemd/sd-daemon.h>
+ 
+ #define MAX_CLIENTS 200
+ 
+@@ -277,8 +276,6 @@
+ 	fdmax = socket_d;
+ 
+ 	DFX_PR("dfx-mgr daemon started");
+-	// Notify systemd service that we're ready
+-	sd_notify(0, "READY=1\nSTATUS=dfx-mgr daemon started");
+ 
+ 	while (1) {
+ 		readfds = fds;

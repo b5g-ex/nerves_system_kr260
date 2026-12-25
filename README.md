@@ -15,7 +15,7 @@ under the [Media Library Terms and Conditions](https://www.amd.com/en/corporate/
 | Memory          | 4 GB DDR4                                                                    |
 | Storage         | MicroSD, 512 Mb QSPI, 16 GB eMMC, 64 Kb EEPROM                               |
 | Linux kernel    | [linux-xlnx](https://github.com/Xilinx/linux-xlnx)                           |
-| IEx terminal    | HDMI and USB keyboard (can be changed to UART)                               |
+| IEx terminal    | DisplayPort and USB keyboard (can be changed to UART)                        |
 | GPIO, I2C, SPI  | Raspberry Pi HAT I/F - [Elixir Circuits](https://github.com/elixir-circuits) |
 | ADC             | No                                                                           |
 | PWM             | No                                                                           |
@@ -37,6 +37,55 @@ for more information.
 
 If you need custom modifications to this system for your device, clone this
 repository and update as described in [Making custom systems](https://hexdocs.pm/nerves/customizing-systems.html).
+
+## Boot firmware
+
+The KR260 boots the microSD card through the boot firmware in QSPI (FSBL,
+PMU firmware, TF-A and U-Boot). The card reader sits behind the on-board USB
+hub, so U-Boot has to bring the hub up before it can read the card.
+
+This system needs **KR260 Boot FW 1.08** or later (revision
+`k26-smk-kr-sdt-v1.08`). With the factory firmware (`K26-BootFW-01.02`),
+U-Boot often fails to find the card after a software reboot
+(`Gpio request failed, err: -16`) and the board needs a power cycle.
+
+Get the KR260 boot firmware (`BOOT-k26-smk-kr-sdt-*.bin`) from AMD's
+[Kria SOM Boot Firmware Update](https://xilinx-wiki.atlassian.net/wiki/spaces/A/pages/3020685316/Kria+SOM+Boot+Firmware+Update) page,
+copy it to the running device (for example with `scp` to `/root/BOOT.BIN`)
+and write it from IEx:
+
+```elixir
+iex> cmd("image_update -p")                 # show both QSPI images and which one booted
+iex> cmd("image_update -i /root/BOOT.BIN")  # write the image that is not running
+```
+
+Power-cycle the board. When it is up again, mark the new image as good:
+
+```elixir
+iex> cmd("image_update -v")
+```
+
+Until `-v` is run, the next boot falls back to the previous image, so a bad
+update does not brick the board.
+
+With a DisplayPort monitor connected, U-Boot of Boot FW 1.08 hangs while it
+sets up its display console. Keep U-Boot's console on the UART: unplug the
+monitor, stop U-Boot at `Hit any key to stop autoboot` and run once
+
+```
+setenv stdout serial
+setenv stderr serial
+saveenv
+```
+
+The setting is stored in QSPI. The Linux console on DisplayPort is not
+affected. `env default -a; saveenv` restores the default.
+
+Known issue: on one KR260 board, about one in 20 to 30 software reboots, one of
+the USB hubs comes up at full speed and its xHCI controller stops about 10
+seconds later. If it is the hub with the card reader, the root filesystem is
+lost and the board needs a power cycle. Whether other boards show it has not
+been checked, and the cause is still being investigated.
 
 ## Provisioning devices
 
@@ -142,7 +191,7 @@ The default firmware can be specified by `rootfs_overlay/etc/dfx-mgrd/default_fi
 
 User can change it by your Nerves project's `rootfs_overlay/etc/dfx-mgrd/default_firmware`.
 
-Would like to know more details? Let's read https://github.com/Xilinx/dfx-mgr/tree/xilinx_v2022.1_update2#daemonconf.
+Would like to know more details? Let's read https://github.com/Xilinx/dfx-mgr/tree/xilinx_v2026.1#daemonconf.
 
 **NOTE:This system specified `k26-starter-kits` for default, but doesn't include the firmware.**
 
@@ -155,7 +204,7 @@ A: Put them under your Nerves project's `rootfs_overlay/usr/lib/firmware/xilinx`
 ### dfx-mgr details for DEV
 
 1. `dfx-mgrd` needs some RW area.
-    1. `/configfs`, literally [configfs](https://www.kernel.org/doc/Documentation/filesystems/configfs/configfs.txt)  
+    1. `/sys/kernel/config`, literally [configfs](https://www.kernel.org/doc/Documentation/filesystems/configfs/configfs.txt)  
        We prepared it as configfs by erlinit, see. `rootfs_overlay/etc/erlinit.config`
     1. `/lib/firmware`, accelerator's `*.dtbo` is copied to here by `dfx-mgrd`  
        We prepared it as tmpfs by erlinit, see. `rootfs_overlay/etc/erlinit.config`

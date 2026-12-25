@@ -9,16 +9,16 @@ config BR2_PACKAGE_AXI_QOS
 
 config BR2_PACKAGE_AXI_QOS_USE_XMUTIL_TAG
 	bool "use xmutil default tag"
-	default y
+	default n
 	depends on BR2_PACKAGE_XMUTIL
 	depends on BR2_PACKAGE_AXI_QOS
 
 config BR2_PACKAGE_AXI_QOS_TAG
 	string "axi-qos git tag"
+	default "xilinx_v2025.1"
 	depends on BR2_PACKAGE_AXI_QOS
 	depends on !BR2_PACKAGE_AXI_QOS_USE_XMUTIL_TAG
 	help
 	  Specify git tag
-	  If empty BR2_PACKAGE_XMUTIL_DEFAULT_TAG is used
 
 	  https://github.com/Xilinx/axi-qos
