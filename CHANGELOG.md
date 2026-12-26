@@ -45,7 +45,7 @@ Buildroot 2026.11 and Linux 6.18. Projects need Erlang/OTP 29 and Elixir
   * [nerves_system_br v1.36.1](https://github.com/nerves-project/nerves_system_br/releases/tag/v1.36.1)
   * [Buildroot 2026.11](https://lore.kernel.org/buildroot/877bhqpev7.fsf@dell.be.48ers.dk/T/)
   * [Erlang/OTP 29.2](https://erlang.org/download/OTP-29.2.README.md)
-  * [nerves_toolchain_aarch64_nerves_linux_gnu 15.3.0](https://github.com/nerves-project/toolchains/releases/tag/v15.3.0)
+  * [nerves_toolchain_aarch64_nerves_linux_gnu 15.3.1](https://github.com/nerves-project/toolchains/releases/tag/v15.3.1)
   * [linux-xlnx xilinx-v2026.1 (6.18)](https://github.com/Xilinx/linux-xlnx/tree/xilinx-v2026.1)
   * [dfx-mgr / libdfx xilinx_v2026.1](https://github.com/Xilinx/dfx-mgr/tree/xilinx_v2026.1)
 
