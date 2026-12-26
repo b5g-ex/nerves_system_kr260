@@ -1,7 +1,7 @@
 defmodule NervesSystemKr260.MixProject do
   use Mix.Project
 
-  @github_organization "b5g-ex"
+  @github_organization "elixir-hls"
   @app :nerves_system_kr260
   @source_url "https://github.com/#{@github_organization}/#{@app}"
   @version Path.join(__DIR__, "VERSION") |> File.read!() |> String.trim()
